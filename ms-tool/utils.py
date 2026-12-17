@@ -1,3 +1,4 @@
+import os
 import time
 import asyncio
 import threading
@@ -11,6 +12,15 @@ from wizwalker.memory.memory_objects.client_object import DynamicClientObject
 from wizwalker.memory.memory_objects.enums import WindowFlags
 
 from worlds_collide import WorldsCollideTP
+
+WISP_STAGING_POINTS = [
+    XYZ(2802.10498046875, -2289.482177734375, 213.57125854492188),
+    XYZ(1406.9097900390625, -327.54217529296875, 204.20343017578125),
+    XYZ(-900.4195556640625, 588.6925048828125, 210.00454711914062),
+    XYZ(-3283.8388671875, -2115.609619140625, 208.30056762695312),
+    XYZ(-1217.3426513671875, -5116.32421875, 209.71844482421875),
+]
+WISP_DIRECT_RANGE = 2500
 
 excluded_drums = [
     XYZ(-3.070, -900.000, 680.000),
@@ -28,6 +38,7 @@ class Utils():
         self.handler = ClientHandler()
         self.config_parser = configparser.ConfigParser()
         self.foreground_client = None
+        self.show_hooked_text = self.read_config()["show_hooked_text"]
 
         threading.Thread(target=self.update_foreground_client, daemon=True).start()
         threading.Thread(target=lambda: asyncio.run(self.update_hooked_text()), daemon=True).start()
@@ -38,6 +49,23 @@ class Utils():
                 self.foreground_client = client
             time.sleep(0.1)
 
+    def set_show_hooked_text(self, enabled: bool):
+        self.show_hooked_text = enabled
+
+        parser = configparser.ConfigParser()
+        parser.read("config.ini")
+
+        if "General" not in parser:
+            parser["General"] = {}
+
+        parser["General"]["show_hooked_text"] = str(enabled)
+
+        try:
+            with open("config.ini", "w") as file:
+                parser.write(file)
+        except OSError:
+            pass
+
     async def update_hooked_text(self):
         async def write_window_rectangle(window: Window, x1: int, y1: int, x2: int, y2: int):
             await window.write_value_to_offset(160, x1, Primitive.int32)
@@ -45,15 +73,25 @@ class Utils():
             await window.write_value_to_offset(168, x2, Primitive.int32)
             await window.write_value_to_offset(172, y2, Primitive.int32)
 
+        shown = set()
+
         while True:
             for client in self.get_open_clients():
                 try:
                     window = (await client.root_window.get_windows_with_name('txtTestRealmText'))[0]
 
-                    await write_window_rectangle(window, 10, 146, 153, 165)
+                    if self.show_hooked_text:
+                        await write_window_rectangle(window, 10, 146, 153, 165)
 
-                    await window.write_maybe_text('HOOKED')
-                    await window.write_flags(WindowFlags.visible)
+                        await window.write_maybe_text('HOOKED')
+                        await window.write_flags(WindowFlags.visible)
+
+                        shown.add(client.process_id)
+
+                    elif client.process_id in shown:
+                        await window.write_flags(WindowFlags.disabled)
+
+                        shown.discard(client.process_id)
 
                 except (IndexError, HookNotActive):
                     pass
@@ -68,6 +106,9 @@ class Utils():
         settings["always_on_top"] = self.config_parser.getboolean("General", "always_on_top", fallback=True)
         settings["enable_clients_tab"] = self.config_parser.getboolean("General", "enable_clients_tab", fallback=True)
         settings["use_raid_theme"] = self.config_parser.getboolean("General", "use_raid_theme", fallback=True)
+        settings["wisp_hold_seconds"] = self.config_parser.getfloat("General", "wisp_hold_seconds", fallback=1.5)
+        settings["wisp_min_z"] = self.config_parser.getfloat("General", "wisp_min_z", fallback=200)
+        settings["show_hooked_text"] = self.config_parser.getboolean("General", "show_hooked_text", fallback=False)
 
         # [Keybinds]
         settings["handle_xyz_sync"] = self.config_parser.get("Keybinds", "handle_xyz_sync", fallback="F3")
@@ -75,6 +116,7 @@ class Utils():
         settings["toggle_freecam"] = self.config_parser.get("Keybinds", "toggle_freecam", fallback="F5")
         settings["handle_freecam_teleport"] = self.config_parser.get("Keybinds", "handle_freecam_teleport", fallback="F6")
         settings["toggle_auto_dialogue"] = self.config_parser.get("Keybinds", "toggle_auto_dialogue", fallback="F7")
+        settings["dump_entities"] = self.config_parser.get("Keybinds", "dump_entities", fallback="F8")
 
         return settings
 
@@ -137,11 +179,12 @@ class Utils():
                 print(f"{client.title} auto dialogue deactivated.")
 
     async def handle_speedhack(self, client: Client):
+        from speedhack_setting import get_multiplier  # local addition: multiplier from the dropdown
         try:
             print(f"{client.title} speedhack activated.")
 
             while True:
-                await client.client_object.write_speed_multiplier(400)
+                await client.client_object.write_speed_multiplier(get_multiplier())
                 await asyncio.sleep(1)
 
         except asyncio.CancelledError:
@@ -190,6 +233,72 @@ class Utils():
 
             print(f"{client.title} copied current position at {current_pos}.")
             pyperclip.copy(f'XYZ({current_pos.x}, {current_pos.y}, {current_pos.z})')
+
+    async def dump_entities(self):
+        client = self.foreground_client
+        if not client:
+            print("[ENTITIES] No client found.")
+            return
+
+        try:
+            entities = await client.get_base_entity_list()
+            my_pos = await client.body.position()
+        except Exception as error:
+            print(f"[ENTITIES] Could not read entities: {type(error).__name__}: {error}")
+            return
+
+        try:
+            zone = await client.zone_name()
+        except Exception:
+            zone = "?"
+
+        rows = []
+
+        for entity in entities or []:
+            try:
+                name = await entity.object_name()
+                if not name:
+                    continue
+
+                try:
+                    display = await entity.display_name() or ""
+                except Exception:
+                    display = ""
+
+                pos = await entity.location()
+                if pos is None:
+                    continue
+
+                distance = ((pos.x - my_pos.x) ** 2 + (pos.y - my_pos.y) ** 2 + (pos.z - my_pos.z) ** 2) ** 0.5
+                rows.append((distance, name, display, pos))
+
+            except Exception:
+                continue
+
+        rows.sort(key=lambda row: row[0])
+
+        lines = [
+            f"Zone: {zone}",
+            f"Dumped at: {time.strftime('%Y-%m-%d %H:%M:%S')}",
+            f"Your position: {my_pos.x:.1f}, {my_pos.y:.1f}, {my_pos.z:.1f}",
+            f"Entities: {len(rows)}",
+            "",
+            "distance | object name | display name | x, y, z",
+            "",
+        ]
+
+        for distance, name, display, pos in rows:
+            marker = "  <<" if any(word in f"{name} {display}".lower() for word in ("wisp", "binding")) else ""
+            lines.append(f"{distance:8.0f} | {name} | {display} | {pos.x:.1f}, {pos.y:.1f}, {pos.z:.1f}{marker}")
+
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entity dump")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"entities {time.strftime('%Y-%m-%d %H-%M-%S')}.txt")
+
+        with open(path, "w", encoding="utf-8") as file:
+            file.write("\n".join(lines) + "\n")
+
+        print(f"[ENTITIES] {len(rows)} entities written to {path}")
 
     async def handle_basic_teleport(self, location_x: float, location_y: float, location_z: float, yaw: float = None):
         client = self.foreground_client
@@ -279,43 +388,72 @@ class Utils():
 
 
 
-    async def get_wisps(self) -> list[list[str, XYZ, DynamicClientObject]]:
-
-        # Yoinked shamelessly from Deimos
-        def trunc(self, f, n):
-            if f > 0:
-                return "%.*f" % (n, (f - 0.5*10**-n))
-            elif f == 0:
-                return "%.*f" % (n, f)
-            elif f < 0:
-                return "%.*f" % (n, (f + 0.5*10**-n))
-
+    async def get_wisps(self, entity_name: str = "Raid_MS_Shadow_Wisp_01", min_z: float = None) -> list[list[str, XYZ, DynamicClientObject]]:
         client = self.foreground_client
         if client:
-            entity_list = await client.get_base_entities_with_name("Raid_MS_Shadow_Wisp_01")
+            entity_list = await client.get_base_entities_with_name(entity_name)
             if not entity_list:
-                print(f"{client.title} did not find wisps")
                 return
 
             wisp_data = []
             for i, wisp in enumerate(entity_list):
                 wisp_pos = await wisp.location()
 
-                wisp_pos.x = self.trunc(wisp_pos.x, 0)
-                wisp_pos.y = self.trunc(wisp_pos.y, 0)
-                wisp_pos.z = self.trunc(wisp_pos.z, 0)
+                if min_z is not None and wisp_pos.z < min_z:
+                    print(f"{client.title} skipped a wisp under the map at {round(wisp_pos.x)}, {round(wisp_pos.y)}, {round(wisp_pos.z)}")
+                    continue
 
-                info = list[f"Wisp {i+1}", wisp_pos, wisp]
-                wisp_data.append(info)
+                label_pos = XYZ(round(wisp_pos.x), round(wisp_pos.y), round(wisp_pos.z))
 
-            return wisp_data
+                wisp_data.append([f"Wisp {i+1}", label_pos, wisp])
 
-    async def wisp_teleport(self, object: DynamicClientObject):
+            return wisp_data or None
+
+    async def find_wisps_from_staging(self, entity_name: str, min_z: float = None):
+        client = self.foreground_client
+        if not client:
+            return None
+        for staging in WISP_STAGING_POINTS:
+            await client.teleport(staging)
+            await asyncio.sleep(0.5)
+            wisps = await self.get_wisps(entity_name, min_z)
+            if wisps:
+                return wisps
+        return None
+
+    async def wisp_teleport(self, object: DynamicClientObject, use_staging: bool = False, return_to: XYZ = None):
         client = self.foreground_client
         if client:
             wisp_pos = await object.location()
             if wisp_pos:
+                original_location = return_to or await client.body.position()
+
+                if use_staging and (await client.body.position()).distance(wisp_pos) > WISP_DIRECT_RANGE:
+                    staging = min(WISP_STAGING_POINTS, key=lambda p: p.distance(wisp_pos))
+                    await client.teleport(staging)
+                    await asyncio.sleep(0.5)
+                    wisp_pos = await object.location() or wisp_pos
+
                 await WorldsCollideTP(client, wisp_pos)
+
+                hold = self.read_config()["wisp_hold_seconds"]
+                if use_staging:
+                    end = time.monotonic() + hold
+                    while time.monotonic() < end:
+                        try:
+                            current = await object.location()
+                        except Exception:
+                            break
+                        if not current:
+                            break
+                        if current.z < self.read_config()["wisp_min_z"]:
+                            break
+                        if (await client.body.position()).distance(current) > 40:
+                            await client.teleport(current)
+                        await asyncio.sleep(0.15)
+                else:
+                    await asyncio.sleep(hold)
+                await client.teleport(original_location)
 
     async def raid_drum_teleport(self):
         client = self.foreground_client

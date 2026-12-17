@@ -1,3 +1,4 @@
+# Original tool by Lxghtend. Additional changes by ChildishRetro.
 import asyncio
 import ctypes
 import json
@@ -29,6 +30,9 @@ sys.path.append(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shared")
 )
 from tracking import send_ping
+import teleport_mode  # local addition: runtime-switchable teleport mode (shared/teleport_mode.py)
+from teleport_mode_widget import TeleportModeGroup  # local addition: Utility tab dropdown
+from speedhack_widget import make_speedhack_row  # local addition: speedhack multiplier dropdown
 from updater import check_for_update, trigger_update
 
 
@@ -120,6 +124,14 @@ class HooksTab(QWidget):
         )
 
         self.hooks_tab_layout.addWidget(deactivate_hooks_button)
+        # ----------------------------------- #
+
+        # ----- Show Hooked Text Toggle ----- #
+        show_hooked_text_checkbox = QCheckBox("Show HOOKED text on the game screen")
+        show_hooked_text_checkbox.setChecked(self.utils.show_hooked_text)
+        show_hooked_text_checkbox.toggled.connect(self.utils.set_show_hooked_text)
+
+        self.hooks_tab_layout.addWidget(show_hooked_text_checkbox)
         # ----------------------------------- #
 
         self.hooks_group_layout.addWidget(self.hooks_group)
@@ -878,7 +890,6 @@ class EarlygameTab(QWidget):
         super().__init__()
         self.utils = utils
         self.hooked_clients = hooked_clients
-        self.wisp_dialog = None
 
         # ----- Creating Layout ----- #
         self.earlygame_tab_layout = QVBoxLayout()
@@ -889,8 +900,8 @@ class EarlygameTab(QWidget):
         self.general_group = QGroupBox("General")
         self.general_group_layout = QVBoxLayout()
 
-        self.intersection_buttons_row_top = QHBoxLayout()
-        self.intersection_buttons_row_bottom = QHBoxLayout()
+        self.dryad_buttons_row_top = QHBoxLayout()
+        self.dryad_buttons_row_bottom = QHBoxLayout()
         # ---------------------------------- #
 
         # ----- Creating Shrines Group ----- #
@@ -909,102 +920,61 @@ class EarlygameTab(QWidget):
         self.essence_forges_group_layout = QHBoxLayout()
         # ----------------------------------------- #
 
-        # ----- Wisp Teleport Button ----- #
-        wisp_teleport_button = QPushButton("Wisp Teleport")
+        # ----- Wisp Teleport Buttons ----- #
+        self.wisp_buttons_row = QHBoxLayout()
 
-        wisp_teleport_button.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
-        )
+        for label, potent in (("Grab Wisp Teleport", False), ("Grab Potent Wisp Teleport", True)):
+            wisp_button = QPushButton(label)
 
-        wisp_teleport_button.setMaximumHeight(50)
-        wisp_teleport_button.setMinimumHeight(50)
+            wisp_button.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Preferred,
+            )
 
-        wisp_teleport_button.clicked.connect(
-            lambda: asyncio.create_task(self.wisp_teleport())
-        )
+            wisp_button.setMaximumHeight(50)
+            wisp_button.setMinimumHeight(50)
 
-        self.general_group_layout.addWidget(wisp_teleport_button)
-        # -------------------------------- #
+            wisp_button.clicked.connect(
+                lambda _, p=potent: asyncio.create_task(self.wisp_teleport(p))
+            )
 
-        # ----- North Intersection Button ----- #
-        north_intersection_teleport_button = QPushButton("North Intersection")
+            self.wisp_buttons_row.addWidget(wisp_button)
 
-        north_intersection_teleport_button.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
-        )
+        self.general_group_layout.addLayout(self.wisp_buttons_row)
+        # --------------------------------- #
 
-        north_intersection_teleport_button.setMaximumHeight(50)
-        north_intersection_teleport_button.setMinimumHeight(50)
+        # ----- School Dryad Teleport Buttons ----- #
+        school_dryads = [
+            ("Fire", self.dryad_buttons_row_top, (14497.318359375, -7478.45263671875, 227.02508544921875)),
+            ("Storm", self.dryad_buttons_row_top, (-3167.746826171875, 10109.958984375, 212.5440673828125)),
+            ("Ice", self.dryad_buttons_row_top, (-16024.912109375, -7583.0341796875, 225.9976806640625)),
+            ("Life", self.dryad_buttons_row_bottom, (14547.345703125, 2920.16943359375, 227.0252685546875)),
+            ("Myth", self.dryad_buttons_row_bottom, (2118.804443359375, -14979.7333984375, 213.5712890625)),
+            ("Death", self.dryad_buttons_row_bottom, (-15860.412109375, 2942.25146484375, 225.99758911132812)),
+        ]
 
-        north_intersection_teleport_button.clicked.connect(
-            lambda: asyncio.create_task(self.north_intersection_teleport())
-        )
+        for school, row, (dryad_x, dryad_y, dryad_z) in school_dryads:
+            dryad_teleport_button = QPushButton(f"{school} Dryad Teleport")
 
-        self.intersection_buttons_row_top.addWidget(north_intersection_teleport_button)
-        # ------------------------------------- #
+            dryad_teleport_button.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Preferred,
+            )
 
-        # ----- East Intersection Button ----- #
-        east_intersection_teleport_button = QPushButton("East Intersection")
+            dryad_teleport_button.setMaximumHeight(50)
+            dryad_teleport_button.setMinimumHeight(50)
 
-        east_intersection_teleport_button.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
-        )
+            dryad_teleport_button.clicked.connect(
+                lambda checked=False, school=school, x=dryad_x, y=dryad_y, z=dryad_z: asyncio.create_task(
+                    self.school_dryad_teleport(school, x, y, z)
+                )
+            )
 
-        east_intersection_teleport_button.setMaximumHeight(50)
-        east_intersection_teleport_button.setMinimumHeight(50)
+            row.addWidget(dryad_teleport_button)
 
-        east_intersection_teleport_button.clicked.connect(
-            lambda: asyncio.create_task(self.east_intersection_teleport())
-        )
-
-        self.intersection_buttons_row_top.addWidget(east_intersection_teleport_button)
-        # ------------------------------------ #
-
-        # ----- South Intersection Button ----- #
-        south_intersection_teleport_button = QPushButton("South Intersection")
-
-        south_intersection_teleport_button.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
-        )
-
-        south_intersection_teleport_button.setMaximumHeight(50)
-        south_intersection_teleport_button.setMinimumHeight(50)
-
-        south_intersection_teleport_button.clicked.connect(
-            lambda: asyncio.create_task(self.south_intersection_teleport())
-        )
-
-        self.intersection_buttons_row_bottom.addWidget(
-            south_intersection_teleport_button
-        )
-        # ------------------------------------- #
-
-        # ----- West Intersection Button ----- #
-        west_intersection_teleport_button = QPushButton("West Intersection")
-
-        west_intersection_teleport_button.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
-        )
-
-        west_intersection_teleport_button.setMaximumHeight(50)
-        west_intersection_teleport_button.setMinimumHeight(50)
-
-        west_intersection_teleport_button.clicked.connect(
-            lambda: asyncio.create_task(self.west_intersection_teleport())
-        )
-
-        self.intersection_buttons_row_bottom.addWidget(
-            west_intersection_teleport_button
-        )
-        # ------------------------------------ #
-
-        self.general_group_layout.addLayout(self.intersection_buttons_row_top)
-        self.general_group_layout.addLayout(self.intersection_buttons_row_bottom)
+        self.general_group_layout.addLayout(self.dryad_buttons_row_top)
+        self.general_group_layout.addLayout(self.dryad_buttons_row_bottom)
+        # ---------------------------------------- #
 
         # ----- Death Shrine Button ----- #
         death_shrine_teleport_button = QPushButton("Death Shrine")
@@ -1190,48 +1160,45 @@ class EarlygameTab(QWidget):
         self.earlygame_tab_layout.addWidget(self.shrines_group)
         self.earlygame_tab_layout.addWidget(self.essence_forges_group, 1)
 
-    async def wisp_teleport(self):
-        print(f"[EARLYGAME] Wisp Teleport pressed.")
+    async def wisp_teleport(self, potent: bool = False):
+        print(f"[EARLYGAME] {'Potent ' if potent else ''}Wisp Teleport pressed.")
 
-        wisps = await self.utils.get_wisps()
-
-        if not wisps:
+        entity_name = "Raid_MS_Shadow_Wisp_03" if potent else "Raid_MS_Shadow_Wisp_01"
+        client = self.utils.foreground_client
+        if not client:
             return
 
-        def handle_select(wisp):
-            if hasattr(self, "wisp_dialog") and self.wisp_dialog:
-                self.wisp_dialog.close()
-            asyncio.create_task(self.teleport_to_wisp(wisp))
+        original = await client.body.position()
+        min_z = self.utils.read_config()["wisp_min_z"] if potent else None
+        wisps = await self.utils.get_wisps(entity_name, min_z)
 
-        self.wisp_dialog = WispDialog(
-            wisps, on_select=handle_select, parent=self.window()
+        if not wisps and potent:
+            wisps = await self.utils.find_wisps_from_staging(entity_name, min_z)
+
+        if not wisps:
+            print(f"{client.title} did not find wisps")
+            if potent and await client.body.position() != original:
+                await client.teleport(original)
+            return
+
+        pos = await client.body.position()
+        nearest = min(
+            wisps,
+            key=lambda w: (w[1].x - pos.x) ** 2
+            + (w[1].y - pos.y) ** 2
+            + (w[1].z - pos.z) ** 2,
         )
-        self.wisp_dialog.show()
+        await self.teleport_to_wisp(nearest[2], potent, original)
 
-    async def teleport_to_wisp(self, wisp):
+    async def teleport_to_wisp(self, wisp, use_staging: bool = False, return_to=None):
         print(f"[EARLYGAME] Teleporting to selected wisp...")
 
-        await self.utils.wisp_teleport(wisp)
+        await self.utils.wisp_teleport(wisp, use_staging, return_to)
 
-    async def north_intersection_teleport(self):
-        print(f"[INTERSECTION] North Intersection pressed.")
+    async def school_dryad_teleport(self, school: str, x: float, y: float, z: float):
+        print(f"[DRYAD] {school} Dryad Teleport pressed.")
 
-        await self.utils.handle_basic_teleport(0.0, 5500.0, 210.490) # ratul
-
-    async def east_intersection_teleport(self):
-        print(f"[INTERSECTION] East Intersection pressed.")
-
-        await self.utils.handle_basic_teleport(7000.0, -2350.0, 211.516) # ratul
-
-    async def south_intersection_teleport(self):
-        print(f"[INTERSECTION] South Intersection pressed.")
-
-        await self.utils.handle_basic_teleport(-1250.0, -10000.0, 211.516) # ratul
-
-    async def west_intersection_teleport(self):
-        print(f"[INTERSECTION] West Intersection pressed.")
-
-        await self.utils.handle_basic_teleport(-8000.0, -2300.0, 210.488) # ratul
+        await self.utils.handle_basic_teleport(x, y, z)
 
     async def death_shrine_teleport(self):
         print(f"[SHRINE] Death Shrine pressed.")
@@ -1664,6 +1631,7 @@ class UtilityTab(QWidget):
 
         self.utility_group.setLayout(self.utility_tab_layout)
         self.utility_group_layout.addWidget(self.utility_group)
+        self.utility_group_layout.addWidget(TeleportModeGroup())  # local addition: teleport mode dropdown
         # ---------------------------------- #
 
         # ----- Auto Dialogue Button ----- #
@@ -1697,7 +1665,7 @@ class UtilityTab(QWidget):
             lambda: asyncio.create_task(self.toggle_speedhack())
         )
 
-        self.utility_tab_layout.addWidget(speedhack_button)
+        self.utility_tab_layout.addLayout(make_speedhack_row(speedhack_button))  # local addition: button + multiplier dropdown
         # ---------------------------- #
 
         # ----- Freecam Button ----- #
@@ -1767,6 +1735,20 @@ class UtilityTab(QWidget):
 
         self.utility_tab_layout.addWidget(copy_position_button)
         # ------------------------------- #
+
+        # ----- Dump Entities Button ----- #
+        dump_entities_button = QPushButton("Dump Entity Names")
+
+        dump_entities_button.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+
+        dump_entities_button.clicked.connect(
+            lambda: asyncio.create_task(self.handle_dump_entities())
+        )
+
+        self.utility_tab_layout.addWidget(dump_entities_button)
+        # -------------------------------- #
 
     async def toggle_auto_dialogue(self):
         print("[UTILITY] Auto Dialogue pressed.")
@@ -1839,6 +1821,11 @@ class UtilityTab(QWidget):
         print("[UTILITY] Copy Position pressed.")
 
         await self.utils.copy_position()
+
+    async def handle_dump_entities(self):
+        print("[UTILITY] Dump Entity Names pressed.")
+
+        await self.utils.dump_entities()
 
 
 class ThemesTab(QWidget):
@@ -2034,10 +2021,9 @@ class MainWindow(QWidget):
 
         self.use_raid_theme = self.utils.read_config()["use_raid_theme"]
 
-        if self.use_raid_theme:
-            self.window().setStyleSheet(self.themes.raid)
+        self.window().setStyleSheet(self.themes.night)  # local change: always start on the Night theme
 
-        self.setWindowTitle("Blighted Veil Cheat Tool - Lxghtend")
+        self.setWindowTitle("Blighted Veil Cheat Tool")
         self.resize(600, 400)
 
         layout = QVBoxLayout(self)
@@ -2074,32 +2060,12 @@ class MainWindow(QWidget):
         # Creating footer
 
         footers_layout = QHBoxLayout()
+        footers_layout.addStretch()
 
-        left_layout = QHBoxLayout()
-        left_layout.setSpacing(0)
-
-        donation_link_label = QLabel(
-            '<a href="https://www.buymeacoffee.com/lxghtend">Donate, </a>',
-            alignment=Qt.AlignmentFlag.AlignLeft,
-        )
-        discord_label = QLabel(
-            '<a href="https://discord.gg/2xBeynxstw">Discord</a>',
-            alignment=Qt.AlignmentFlag.AlignLeft,
-        )
         credit_label = QLabel(
-            'Made by Lxghtend (<a href="https://github.com/Lxghtend">https://github.com/Lxghtend</a>)',
+            "Made by Lxghtend",
             alignment=Qt.AlignmentFlag.AlignRight,
         )
-
-        donation_link_label.setOpenExternalLinks(True)
-        discord_label.setOpenExternalLinks(True)
-        credit_label.setOpenExternalLinks(True)
-
-        left_layout.addWidget(donation_link_label)
-        left_layout.addWidget(discord_label)
-
-        footers_layout.addLayout(left_layout)
-        footers_layout.addStretch()
 
         footers_layout.addWidget(credit_label)
 
@@ -2122,6 +2088,7 @@ class MainWindow(QWidget):
                 "toggle_speedhack"
             ]: self.utility_tab.toggle_speedhack,
             self.utils.read_config()["toggle_freecam"]: self.utility_tab.toggle_freecam,
+            self.utils.read_config()["dump_entities"]: self.utility_tab.handle_dump_entities,
             self.utils.read_config()[
                 "handle_freecam_teleport"
             ]: self.utility_tab.handle_freecam_teleport,
@@ -2164,36 +2131,6 @@ class ThemeDialog(QDialog):
 
         if not theme_files:
             layout.addWidget(QLabel("No JSON theme files found."))
-
-
-class WispDialog(QDialog):
-    def __init__(self, wisps: list, on_select, parent=None):
-        super().__init__(parent)
-
-        self.setWindowTitle("Wisps")
-        self.setMinimumWidth(240)
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
-
-        layout = QVBoxLayout()
-
-        for wisp in wisps:
-            if isinstance(wisp, (list, tuple)) and len(wisp) >= 3:
-                name_str, xyz, client_obj = wisp[0], wisp[1], wisp[2]
-                button_text = f"{name_str} ({xyz})"
-                target = client_obj
-            else:
-                button_text = str(wisp)
-                target = wisp
-
-            wisp_button = QPushButton(button_text)
-            wisp_button.setMinimumHeight(40)
-            wisp_button.clicked.connect(
-                lambda checked=False, target=target: on_select(target)
-            )
-            layout.addWidget(wisp_button)
-
-        self.setLayout(layout)
 
 
 class DisclaimerDialog(QDialog):
@@ -2276,6 +2213,7 @@ def main():
     window.show()
 
     disclaimer = DisclaimerDialog(window)
+    disclaimer.show = lambda: None  # local change: donation popup disabled
 
     if outdated:
         updater = UpdaterDialog(window)
