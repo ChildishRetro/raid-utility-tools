@@ -1,0 +1,9 @@
+.venv/
+.zed/
+__pycache__/
+*.pyc
+*.orig
+ms-tool/entities.txt
+ms-tool/entity dump/
+shared/speedhack.json
+shared/teleport_mode.json
