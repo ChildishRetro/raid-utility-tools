@@ -6,9 +6,7 @@ Go to [Lxghtend's main branch](https://github.com/Lxghtend/raid-utility-tools) i
 
 ---
 
-## Requirements
-- Python **3.12**  
-- Dependencies listed in `requirements.txt`
+To start it, run setup.bat and once it is done, use the run-[raid]-tool.bat
 
 ---
 
