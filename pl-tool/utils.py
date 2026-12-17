@@ -120,11 +120,12 @@ class Utils():
                 print(f"{client.title} auto dialogue deactivated.")
         
     async def handle_speedhack(self, client: Client):
+        from speedhack_setting import get_multiplier  # local addition: multiplier from the dropdown
         try:
             print(f"{client.title} speedhack activated.")
             
             while True:
-                await client.client_object.write_speed_multiplier(400)
+                await client.client_object.write_speed_multiplier(get_multiplier())
                 await asyncio.sleep(1)
 
         except asyncio.CancelledError:

@@ -15,6 +15,9 @@ from themes import Themes
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shared"))
 from updater import check_for_update, trigger_update
 from tracking import send_ping
+import teleport_mode  # local addition: runtime-switchable teleport mode (shared/teleport_mode.py)
+from teleport_mode_widget import TeleportModeGroup  # local addition: Utility tab dropdown
+from speedhack_widget import make_speedhack_row  # local addition: speedhack multiplier dropdown
 
 class HooksTab(QWidget):
     def __init__(self, utils: Utils, hooked_clients: list):
@@ -1340,6 +1343,7 @@ class UtilityTab(QWidget):
 
         self.utility_group.setLayout(self.utility_tab_layout)
         self.utility_group_layout.addWidget(self.utility_group)
+        self.utility_group_layout.addWidget(TeleportModeGroup())  # local addition: teleport mode dropdown
         # ---------------------------------- #
 
         # ----- Auto Dialogue Button ----- #
@@ -1371,7 +1375,7 @@ class UtilityTab(QWidget):
 
         speedhack_button.clicked.connect(lambda: asyncio.create_task(self.toggle_speedhack()))
 
-        self.utility_tab_layout.addWidget(speedhack_button)
+        self.utility_tab_layout.addLayout(make_speedhack_row(speedhack_button))  # local addition: button + multiplier dropdown
         # ---------------------------- #
 
         # ----- Freecam Button ----- #
@@ -1698,8 +1702,7 @@ class MainWindow(QWidget):
 
         self.use_raid_theme = self.utils.read_config()["use_raid_theme"]
 
-        if self.use_raid_theme:
-            self.window().setStyleSheet(self.themes.azteca)
+        self.window().setStyleSheet(self.themes.night)  # local change: always start on the Night theme
 
         self.setWindowTitle("Crying Sky Cheat Tool - Lxghtend")
         self.resize(668, 400)
@@ -1888,6 +1891,7 @@ def main():
     window.show()
 
     disclaimer = DisclaimerDialog(window)
+    disclaimer.show = lambda: None  # local change: donation popup disabled
 
     if outdated:
         updater = UpdaterDialog(window)
