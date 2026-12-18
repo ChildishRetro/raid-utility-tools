@@ -1161,6 +1161,17 @@ class EarlygameTab(QWidget):
         self.earlygame_tab_layout.addWidget(self.essence_forges_group, 1)
 
     async def wisp_teleport(self, potent: bool = False):
+        if getattr(self, "_wisp_busy", False):
+            print("[EARLYGAME] Wisp teleport already running, ignoring press.")
+            return
+
+        self._wisp_busy = True
+        try:
+            await self._wisp_teleport(potent)
+        finally:
+            self._wisp_busy = False
+
+    async def _wisp_teleport(self, potent: bool = False):
         print(f"[EARLYGAME] {'Potent ' if potent else ''}Wisp Teleport pressed.")
 
         entity_name = "Raid_MS_Shadow_Wisp_03" if potent else "Raid_MS_Shadow_Wisp_01"
@@ -1169,26 +1180,29 @@ class EarlygameTab(QWidget):
             return
 
         original = await client.body.position()
-        min_z = self.utils.read_config()["wisp_min_z"] if potent else None
-        wisps = await self.utils.get_wisps(entity_name, min_z)
+        try:
+            min_z = self.utils.read_config()["wisp_min_z"] if potent else None
+            wisps = await self.utils.get_wisps(entity_name, min_z)
 
-        if not wisps and potent:
-            wisps = await self.utils.find_wisps_from_staging(entity_name, min_z)
+            if not wisps and potent:
+                wisps = await self.utils.find_wisps_from_staging(entity_name, min_z)
 
-        if not wisps:
-            print(f"{client.title} did not find wisps")
-            if potent and await client.body.position() != original:
+            if not wisps:
+                print(f"{client.title} did not find wisps")
+                return
+
+            pos = await client.body.position()
+            nearest = min(
+                wisps,
+                key=lambda w: (w[1].x - pos.x) ** 2
+                + (w[1].y - pos.y) ** 2
+                + (w[1].z - pos.z) ** 2,
+            )
+            await self.teleport_to_wisp(nearest[2], potent, original)
+        finally:
+            # if anything left us away from where we started (staging search, error), go back
+            if potent and (await client.body.position()).distance(original) > 5:
                 await client.teleport(original)
-            return
-
-        pos = await client.body.position()
-        nearest = min(
-            wisps,
-            key=lambda w: (w[1].x - pos.x) ** 2
-            + (w[1].y - pos.y) ** 2
-            + (w[1].z - pos.z) ** 2,
-        )
-        await self.teleport_to_wisp(nearest[2], potent, original)
 
     async def teleport_to_wisp(self, wisp, use_staging: bool = False, return_to=None):
         print(f"[EARLYGAME] Teleporting to selected wisp...")
