@@ -236,7 +236,13 @@ class ClientsTab(QWidget):
         self.clients_group.setLayout(self.clients_tab_layout)
         # ---------------------------------- #
 
-        self.clients_group_layout.addWidget(self.clients_group)
+        # Scrollable so many hooked clients don't force a minimum window height
+        from PyQt6.QtWidgets import QScrollArea
+        clients_scroll = QScrollArea()
+        clients_scroll.setWidgetResizable(True)
+        clients_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        clients_scroll.setWidget(self.clients_group)
+        self.clients_group_layout.addWidget(clients_scroll)
 
         self.client_frames = {}  # key: client.process_id (dict), value: QFrame
 
@@ -1182,10 +1188,10 @@ class EarlygameTab(QWidget):
         original = await client.body.position()
         try:
             min_z = self.utils.read_config()["wisp_min_z"] if potent else None
-            wisps = await self.utils.get_wisps(entity_name, min_z)
+            wisps = await self.utils.get_wisps(entity_name, min_z, client)
 
             if not wisps and potent:
-                wisps = await self.utils.find_wisps_from_staging(entity_name, min_z)
+                wisps = await self.utils.find_wisps_from_staging(entity_name, min_z, client)
 
             if not wisps:
                 print(f"{client.title} did not find wisps")
@@ -1198,16 +1204,16 @@ class EarlygameTab(QWidget):
                 + (w[1].y - pos.y) ** 2
                 + (w[1].z - pos.z) ** 2,
             )
-            await self.teleport_to_wisp(nearest[2], potent, original)
+            await self.teleport_to_wisp(nearest[2], potent, original, client)
         finally:
             # if anything left us away from where we started (staging search, error), go back
             if potent and (await client.body.position()).distance(original) > 5:
                 await client.teleport(original)
 
-    async def teleport_to_wisp(self, wisp, use_staging: bool = False, return_to=None):
+    async def teleport_to_wisp(self, wisp, use_staging: bool = False, return_to=None, client=None):
         print(f"[EARLYGAME] Teleporting to selected wisp...")
 
-        await self.utils.wisp_teleport(wisp, use_staging, return_to)
+        await self.utils.wisp_teleport(wisp, use_staging, return_to, client)
 
     async def school_dryad_teleport(self, school: str, x: float, y: float, z: float):
         print(f"[DRYAD] {school} Dryad Teleport pressed.")

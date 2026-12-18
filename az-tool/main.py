@@ -193,7 +193,13 @@ class ClientsTab(QWidget):
         self.clients_group.setLayout(self.clients_tab_layout)
         # ---------------------------------- #
 
-        self.clients_group_layout.addWidget(self.clients_group)
+        # Scrollable so many hooked clients don't force a minimum window height
+        from PyQt6.QtWidgets import QScrollArea
+        clients_scroll = QScrollArea()
+        clients_scroll.setWidgetResizable(True)
+        clients_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        clients_scroll.setWidget(self.clients_group)
+        self.clients_group_layout.addWidget(clients_scroll)
 
         self.client_frames = {}  # key: client.process_id (dict), value: QFrame
 

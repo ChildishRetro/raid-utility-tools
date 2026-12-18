@@ -21,8 +21,9 @@ WISP_STAGING_POINTS = [
     XYZ(-1217.3426513671875, -5116.32421875, 209.71844482421875),
 ]
 WISP_DIRECT_RANGE = 2500
-WISP_BOX_X = (-3171.52, 2157.46)
-WISP_BOX_Y = (-4951.99, 292.18)
+# Square (5028 x 5028) inscribed inside the real wisp area, centred on x=-546
+WISP_BOX_X = (-3060.0, 1968.0)
+WISP_BOX_Y = (-4787.0, 241.0)
 
 
 def wisp_in_box(pos: XYZ) -> bool:
@@ -395,8 +396,8 @@ class Utils():
 
 
 
-    async def get_wisps(self, entity_name: str = "Raid_MS_Shadow_Wisp_01", min_z: float = None) -> list[list[str, XYZ, DynamicClientObject]]:
-        client = self.foreground_client
+    async def get_wisps(self, entity_name: str = "Raid_MS_Shadow_Wisp_01", min_z: float = None, client=None) -> list[list[str, XYZ, DynamicClientObject]]:
+        client = client or self.foreground_client
         if client:
             entity_list = await client.get_base_entities_with_name(entity_name)
             if not entity_list:
@@ -404,7 +405,12 @@ class Utils():
 
             wisp_data = []
             for i, wisp in enumerate(entity_list):
-                wisp_pos = await wisp.location()
+                try:
+                    wisp_pos = await wisp.location()
+                except Exception:
+                    continue  # wisp despawned between listing and reading, skip it
+                if not wisp_pos:
+                    continue
 
                 if min_z is not None and wisp_pos.z < min_z:
                     print(f"{client.title} skipped a wisp under the map at {round(wisp_pos.x)}, {round(wisp_pos.y)}, {round(wisp_pos.z)}")
@@ -420,59 +426,72 @@ class Utils():
 
             return wisp_data or None
 
-    async def find_wisps_from_staging(self, entity_name: str, min_z: float = None):
-        client = self.foreground_client
+    async def find_wisps_from_staging(self, entity_name: str, min_z: float = None, client=None):
+        client = client or self.foreground_client
         if not client:
             return None
         for staging in WISP_STAGING_POINTS:
             await client.teleport(staging)
             await asyncio.sleep(0.5)
-            wisps = await self.get_wisps(entity_name, min_z)
+            wisps = await self.get_wisps(entity_name, min_z, client)
             if wisps:
                 return wisps
         return None
 
-    async def wisp_teleport(self, object: DynamicClientObject, use_staging: bool = False, return_to: XYZ = None):
-        client = self.foreground_client
-        if client:
-            wisp_pos = await object.location()
-            if wisp_pos:
-                original_location = return_to or await client.body.position()
-                min_z = self.read_config()["wisp_min_z"]
+    async def wisp_teleport(self, object: DynamicClientObject, use_staging: bool = False, return_to: XYZ = None, client=None):
+        client = client or self.foreground_client
+        if not client:
+            return
 
+        original_location = return_to or await client.body.position()
+        min_z = self.read_config()["wisp_min_z"]
+
+        try:
+            try:
+                wisp_pos = await object.location()
+            except Exception:
+                wisp_pos = None
+
+            if not wisp_pos:
+                print(f"{client.title} wisp is gone, returning to start")
+                return
+
+            if use_staging and (await client.body.position()).distance(wisp_pos) > WISP_DIRECT_RANGE:
+                staging = min(WISP_STAGING_POINTS, key=lambda p: p.distance(wisp_pos))
+                await client.teleport(staging)
+                await asyncio.sleep(0.5)
                 try:
-                    if use_staging and (await client.body.position()).distance(wisp_pos) > WISP_DIRECT_RANGE:
-                        staging = min(WISP_STAGING_POINTS, key=lambda p: p.distance(wisp_pos))
-                        await client.teleport(staging)
-                        await asyncio.sleep(0.5)
-                        wisp_pos = await object.location() or wisp_pos
+                    wisp_pos = await object.location() or wisp_pos
+                except Exception:
+                    print(f"{client.title} wisp despawned during staging, returning to start")
+                    return
 
-                    if use_staging and (wisp_pos.z < min_z or not wisp_in_box(wisp_pos)):
-                        print(f"{client.title} wisp left the box or went under the map, aborting")
-                        return
+            if use_staging and (wisp_pos.z < min_z or not wisp_in_box(wisp_pos)):
+                print(f"{client.title} wisp left the box or went under the map, returning to start")
+                return
 
-                    await WorldsCollideTP(client, wisp_pos)
+            await WorldsCollideTP(client, wisp_pos)
 
-                    hold = self.read_config()["wisp_hold_seconds"]
-                    if use_staging:
-                        end = time.monotonic() + hold
-                        while time.monotonic() < end:
-                            try:
-                                current = await object.location()
-                            except Exception:
-                                break
-                            if not current:
-                                break
-                            if current.z < min_z or not wisp_in_box(current):
-                                break
-                            if (await client.body.position()).distance(current) > 40:
-                                await client.teleport(current)
-                            await asyncio.sleep(0.15)
-                    else:
-                        await asyncio.sleep(hold)
-                finally:
-                    # always head home, even on an error or abort, so we never get stranded at a staging point
-                    await client.teleport(original_location)
+            hold = self.read_config()["wisp_hold_seconds"]
+            if use_staging:
+                end = time.monotonic() + hold
+                while time.monotonic() < end:
+                    try:
+                        current = await object.location()
+                    except Exception:
+                        break
+                    if not current:
+                        break
+                    if current.z < min_z or not wisp_in_box(current):
+                        break
+                    if (await client.body.position()).distance(current) > 40:
+                        await client.teleport(current)
+                    await asyncio.sleep(0.15)
+            else:
+                await asyncio.sleep(hold)
+        finally:
+            # always head back to where the button was pressed, even on an error, abort or vanished wisp
+            await client.teleport(original_location)
 
     async def raid_drum_teleport(self):
         client = self.foreground_client
