@@ -14,20 +14,25 @@ from wizwalker.memory.memory_objects.enums import WindowFlags
 from worlds_collide import WorldsCollideTP
 
 WISP_STAGING_POINTS = [
-    XYZ(2802.10498046875, -2289.482177734375, 213.57125854492188),
-    XYZ(1406.9097900390625, -327.54217529296875, 204.20343017578125),
-    XYZ(-900.4195556640625, 588.6925048828125, 210.00454711914062),
-    XYZ(-3283.8388671875, -2115.609619140625, 208.30056762695312),
-    XYZ(-1217.3426513671875, -5116.32421875, 209.71844482421875),
+    XYZ(0.0, 200.0, 204.203),          # north forge
+    XYZ(2300.0, -2300.0, 213.011),     # east forge
+    XYZ(-1350.0, -5000.0, 207.070),    # south forge
+    XYZ(-3600.0, -2300.0, 211.996),    # west forge
+    XYZ(1870.0, 140.0, 204.0),         # north east
+    XYZ(1870.0, -4690.0, 204.0),       # south east
+    XYZ(-2960.0, -4690.0, 204.0),      # south west
+    XYZ(-2960.0, 140.0, 204.0),        # north west
 ]
 WISP_DIRECT_RANGE = 2500
-# Square (5028 x 5028) inscribed inside the real wisp area, centred on x=-546
-WISP_BOX_X = (-3060.0, 1968.0)
-WISP_BOX_Y = (-4787.0, 241.0)
+WISP_RECTS = [
+    (-3110.0, 2018.0, -4837.0, 291.0),   # box + margin
+    (-3480.0, 2340.0, -3278.6, -1267.4), # horizontal arm
+    (-1551.6, 459.6, -5150.0, 500.0),    # vertical arm
+]
 
 
 def wisp_in_box(pos: XYZ) -> bool:
-    return WISP_BOX_X[0] <= pos.x <= WISP_BOX_X[1] and WISP_BOX_Y[0] <= pos.y <= WISP_BOX_Y[1]
+    return any(x0 <= pos.x <= x1 and y0 <= pos.y <= y1 for x0, x1, y0, y1 in WISP_RECTS)
 
 
 excluded_drums = [
@@ -412,12 +417,7 @@ class Utils():
                 if not wisp_pos:
                     continue
 
-                if min_z is not None and wisp_pos.z < min_z:
-                    print(f"{client.title} skipped a wisp under the map at {round(wisp_pos.x)}, {round(wisp_pos.y)}, {round(wisp_pos.z)}")
-                    continue
-
-                if min_z is not None and not wisp_in_box(wisp_pos):
-                    print(f"{client.title} skipped a wisp outside the box at {round(wisp_pos.x)}, {round(wisp_pos.y)}, {round(wisp_pos.z)}")
+                if min_z is not None and (wisp_pos.z < min_z or not wisp_in_box(wisp_pos)):
                     continue
 
                 label_pos = XYZ(round(wisp_pos.x), round(wisp_pos.y), round(wisp_pos.z))
