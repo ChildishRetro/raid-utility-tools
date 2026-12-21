@@ -348,6 +348,13 @@ class KeysTab(QWidget):
         self.keys_group_layout = QHBoxLayout()
         # -------------------------------- #
 
+        # ----- Creating Auto Keys Group ----- #
+        self.auto_keys_group = QGroupBox("Auto Keys")
+        self.auto_keys_group_layout = QHBoxLayout()
+        self.auto_keys_task = None
+        self.auto_keys_buttons = {}
+        # ------------------------------------ #
+
         # ----- Creating Doors Group ----- #
         self.doors_group = QGroupBox("Doors")
         self.doors_group_layout = QVBoxLayout()
@@ -492,11 +499,30 @@ class KeysTab(QWidget):
         self.doors_row_bottom.addWidget(primal_oni_button)
         # ----------------------------- #
 
+        # ----- Auto Keys Buttons ----- #
+        for floor_name in ("First Floor", "Second Floor", "All Keys"):
+            auto_button = QPushButton(floor_name)
+
+            auto_button.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Expanding,
+            )
+
+            auto_button.clicked.connect(
+                lambda checked=False, name=floor_name: self.toggle_auto_keys(name)
+            )
+
+            self.auto_keys_buttons[floor_name] = auto_button
+            self.auto_keys_group_layout.addWidget(auto_button)
+        # ----------------------------- #
+
         self.keys_group.setLayout(self.keys_group_layout)
         self.doors_group.setLayout(self.doors_group_layout)
+        self.auto_keys_group.setLayout(self.auto_keys_group_layout)
 
-        self.keys_tab_layout.addWidget(self.keys_group, 1)
-        self.keys_tab_layout.addWidget(self.doors_group, 2)
+        self.keys_tab_layout.addWidget(self.keys_group, 2)
+        self.keys_tab_layout.addWidget(self.doors_group, 3)
+        self.keys_tab_layout.addWidget(self.auto_keys_group, 2)
 
     async def first_floor_teleport(self):
         print(f"[KEY] First Floor Teleport pressed.")
@@ -507,6 +533,39 @@ class KeysTab(QWidget):
         print(f"[KEY] Second Floor Teleport pressed.")
 
         await self.utils.handle_basic_teleport(-55400.0, 300.0, -5123.629)  # ratul
+
+    def toggle_auto_keys(self, floor_name: str):
+        if self.auto_keys_task and not self.auto_keys_task.done():
+            print("[KEY] Auto keys cancelled.")
+            self.auto_keys_task.cancel()
+            return
+
+        print(f"[KEY] Auto keys started: {floor_name}.")
+
+        for name, button in self.auto_keys_buttons.items():
+            if name == floor_name:
+                button.setText("Stop")
+            else:
+                button.setEnabled(False)
+
+        if floor_name == "All Keys":
+            run = self.utils.auto_all_keys()
+        else:
+            run = self.utils.auto_keys(floor_name)
+
+        self.auto_keys_task = asyncio.create_task(run)
+        self.auto_keys_task.add_done_callback(self.finish_auto_keys)
+
+    def finish_auto_keys(self, task):
+        if not task.cancelled() and task.exception():
+            print(f"[KEY] Auto keys error: {task.exception()!r}")
+
+        self.reset_auto_keys_buttons()
+
+    def reset_auto_keys_buttons(self):
+        for name, button in self.auto_keys_buttons.items():
+            button.setText(name)
+            button.setEnabled(True)
 
     async def grab_key(self):
         print(f"[KEY] Grab Key pressed.")

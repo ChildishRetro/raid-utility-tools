@@ -23,6 +23,40 @@ WISP_STAGING_POINTS = [
     XYZ(-2960.0, -4690.0, 204.0),      # south west
     XYZ(-2960.0, 140.0, 204.0),        # north west
 ]
+KEY_ENTITY = "Raid_MS_Door_Key_01"
+FLOOR_SPLIT_Z = -8000.0
+
+KEY_WAYPOINTS = {
+    "First Floor": [
+        XYZ(51464.586, -5504.654, -10625.969),
+        XYZ(54486.883, -5387.927, -10522.309),
+        XYZ(55895.727, -2538.308, -10625.969),
+        XYZ(54387.496, 140.945, -10625.969),
+        XYZ(51018.805, 236.766, -10625.969),
+        XYZ(49379.582, -2370.190, -10625.969),
+    ],
+    "Second Floor": [
+        XYZ(-53695.250, -5473.267, -5123.632),
+        XYZ(-52045.777, -2389.843, -5123.632),
+        XYZ(-53927.691, 214.713, -5026.084),
+        XYZ(-57293.914, 331.481, -5028.820),
+        XYZ(-58722.125, -2847.003, -5055.612),
+        XYZ(-57332.273, -5637.677, -5123.632),
+    ],
+}
+KEY_DOORS = {
+    "First Floor": [
+        XYZ(55456.324, -4381.823, -10625.969),  # infernal, fire
+        XYZ(49720.215, -4351.686, -10625.969),  # everwinter, ice
+        XYZ(52712.641, 774.032, -10625.969),  # turmoil, storm
+    ],
+    "Second Floor": [
+        XYZ(49704.023, -818.801, -10625.969),  # doom, death
+        XYZ(52633.063, -5940.127, -10625.969),  # trickster, myth
+        XYZ(55497.906, -772.282, -10625.969),  # primal, life
+    ],
+}
+
 WISP_DIRECT_RANGE = 2500
 WISP_RECTS = [
     (-3110.0, 2018.0, -4837.0, 291.0),   # box + margin
@@ -121,6 +155,11 @@ class Utils():
         settings["use_raid_theme"] = self.config_parser.getboolean("General", "use_raid_theme", fallback=True)
         settings["wisp_hold_seconds"] = self.config_parser.getfloat("General", "wisp_hold_seconds", fallback=1.5)
         settings["wisp_min_z"] = self.config_parser.getfloat("General", "wisp_min_z", fallback=200)
+        settings["resync_hold_seconds"] = self.config_parser.getfloat("General", "resync_hold_seconds", fallback=1.0)
+        settings["key_prompt_timeout"] = self.config_parser.getfloat("General", "key_prompt_timeout", fallback=4.0)
+        settings["key_prompt_wait"] = self.config_parser.getfloat("General", "key_prompt_wait", fallback=2.0)
+        settings["key_search_rounds"] = self.config_parser.getint("General", "key_search_rounds", fallback=1)
+        settings["key_settle_seconds"] = self.config_parser.getfloat("General", "key_settle_seconds", fallback=0.25)
         settings["show_hooked_text"] = self.config_parser.getboolean("General", "show_hooked_text", fallback=False)
 
         # [Keybinds]
@@ -400,6 +439,189 @@ class Utils():
             print(f"{client.title} grabbed {entity_name}.")
 
 
+
+    def floor_of(self, z: float) -> int:
+        return 2 if z > FLOOR_SPLIT_Z else 1
+
+    async def floor_teleport(self, client: Client, destination: XYZ, resync_hold: float):
+        current = await client.body.position()
+        old_floor = self.floor_of(current.z)
+        new_floor = self.floor_of(destination.z)
+        await client.teleport(destination)
+        if old_floor != new_floor:
+            await client.send_key(Keycode.A, resync_hold)
+
+    async def key_prompt_visible(self, client: Client) -> bool:
+        return await self.is_visible_by_path(client.root_window, ['WorldView', 'NPCRangeWin', 'imgBackground'])
+
+    async def wait_prompt_closed(self, client: Client, timeout: float) -> bool:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if not await self.key_prompt_visible(client):
+                return True
+            await asyncio.sleep(0.1)
+        return False
+
+    async def interact_until_closed(self, client: Client, prompt_timeout: float, attempts: int = 3) -> bool:
+        for _ in range(attempts):
+            for _ in range(3):
+                await client.send_key(Keycode.X, 0.1)
+                await asyncio.sleep(0.1)
+            if await self.wait_prompt_closed(client, prompt_timeout):
+                return True
+        return False
+
+    async def nearest_key(self, client: Client):
+        entities = await client.get_base_entities_with_name(KEY_ENTITY)
+        if not entities:
+            return None
+        player = await client.body.position()
+        best = None
+        for entity in entities:
+            location = await entity.location()
+            distance = player.distance(location)
+            if best is None or distance < best[0]:
+                best = (distance, location)
+        return best
+
+    async def search_for_key(self, client: Client, waypoints: list[XYZ], config: dict) -> bool:
+        for _ in range(config["key_search_rounds"]):
+            for waypoint in waypoints:
+                await self.floor_teleport(client, waypoint, config["resync_hold_seconds"])
+                await asyncio.sleep(config["key_settle_seconds"])
+                if await self.nearest_key(client):
+                    return True
+        return False
+
+    async def key_loaded_near(self, client: Client, target: XYZ, radius: float = 300.0) -> bool:
+        for entity in await client.get_base_entities_with_name(KEY_ENTITY):
+            if target.distance(await entity.location()) <= radius:
+                return True
+        return False
+
+    async def poll_prompt(self, client: Client, window: float, watch_key: XYZ = None) -> str:
+        started = time.monotonic()
+        missing_since = None
+        while time.monotonic() - started < window:
+            if await self.key_prompt_visible(client):
+                return "prompt"
+            if watch_key is not None:
+                if await self.key_loaded_near(client, watch_key):
+                    missing_since = None
+                elif missing_since is None:
+                    missing_since = time.monotonic()
+                elif time.monotonic() - missing_since >= 1.0:
+                    return "vanished"
+            await asyncio.sleep(0.1)
+        return "timeout"
+
+    async def reach_key_prompt(self, client: Client, config: dict, attempts: int = 3):
+        found = await self.nearest_key(client)
+        if not found:
+            return None
+
+        target = found[1]
+        for _ in range(attempts):
+            await WorldsCollideTP(client, target)
+            outcome = await self.poll_prompt(client, config["key_prompt_wait"], watch_key=target)
+            if outcome == "prompt":
+                return "prompt"
+            if outcome == "vanished":
+                return "assumed_held"
+            refreshed = await self.nearest_key(client)
+            if refreshed:
+                target = refreshed[1]
+
+        return "assumed_held"
+
+    async def reach_door_prompt(self, client: Client, door: XYZ, config: dict, attempts: int = 6) -> bool:
+        for _ in range(attempts):
+            await self.floor_teleport(client, door, config["resync_hold_seconds"])
+            if await self.poll_prompt(client, config["key_prompt_wait"]) == "prompt":
+                return True
+        return False
+
+    async def auto_keys(self, floor_name: str, client: Client = None):
+        client = client or self.foreground_client
+        if not client:
+            print("[KEY] Auto keys: no foreground client.")
+            return False
+
+        config = self.read_config()
+        waypoints = KEY_WAYPOINTS[floor_name]
+        door_pool = list(KEY_DOORS[floor_name])
+        skipped = []
+        outcome = "stopped"
+        number = 0
+
+        try:
+            while door_pool:
+                number += 1
+                label = f"{floor_name} key {number}"
+
+                if not await self.search_for_key(client, waypoints, config):
+                    outcome = f"{label}: FAILED search found no key"
+                    return False
+
+                grab = await self.reach_key_prompt(client, config)
+                if grab is None:
+                    outcome = f"{label}: FAILED no key entity to reach"
+                    return False
+
+                if grab == "prompt":
+                    if not await self.interact_until_closed(client, config["key_prompt_timeout"]):
+                        outcome = f"{label}: FAILED key prompt did not close"
+                        return False
+
+                unlocked = False
+                for door in list(door_pool):
+                    if not await self.reach_door_prompt(client, door, config):
+                        door_pool.remove(door)
+                        skipped.append(door)
+                        continue
+
+                    if not await self.interact_until_closed(client, config["key_prompt_timeout"]):
+                        outcome = f"{label}: FAILED door ({door.x:.0f}, {door.y:.0f}) prompt did not close"
+                        return False
+
+                    door_pool.remove(door)
+                    unlocked = True
+                    break
+
+                if not unlocked:
+                    outcome = f"{label}: FAILED holding a key but no door was reachable"
+                    return False
+
+            outcome = "complete"
+            if skipped:
+                outcome += f", skipped {len(skipped)} door(s): " + ", ".join(f"({d.x:.0f}, {d.y:.0f})" for d in skipped)
+            return True
+        except asyncio.CancelledError:
+            outcome = "cancelled"
+            raise
+        except Exception as error:
+            outcome = f"crashed: {error!r}"
+            raise
+        finally:
+            print(f"[KEY] Auto keys {floor_name}: {outcome}.")
+
+    async def auto_all_keys(self):
+        client = self.foreground_client
+        if not client:
+            print("[KEY] All Keys: no foreground client.")
+            return
+
+        print("[KEY] All Keys: second floor first.")
+
+        if not await self.auto_keys("Second Floor", client):
+            print("[KEY] All Keys stopped after the Second Floor phase.")
+            return
+
+        if not await self.auto_keys("First Floor", client):
+            print("[KEY] All Keys stopped after the First Floor phase.")
+            return
+
+        print("[KEY] All Keys complete.")
 
     async def get_wisps(self, entity_name: str = "Raid_MS_Shadow_Wisp_01", min_z: float = None, client=None) -> list[list[str, XYZ, DynamicClientObject]]:
         client = client or self.foreground_client
