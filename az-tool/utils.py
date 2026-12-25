@@ -34,6 +34,7 @@ class Utils():
         self.handler = ClientHandler()
         self.config_parser = configparser.ConfigParser()
         self.foreground_client = None
+        self.show_hooked_text = self.read_config()["show_hooked_text"]
 
         threading.Thread(target=self.update_foreground_client, daemon=True).start()
         threading.Thread(target=lambda: asyncio.run(self.update_hooked_text()), daemon=True).start()
@@ -44,6 +45,23 @@ class Utils():
                     self.foreground_client = client
             time.sleep(0.1)
 
+    def set_show_hooked_text(self, enabled: bool):
+        self.show_hooked_text = enabled
+
+        parser = configparser.ConfigParser()
+        parser.read("config.ini")
+
+        if "General" not in parser:
+            parser["General"] = {}
+
+        parser["General"]["show_hooked_text"] = str(enabled)
+
+        try:
+            with open("config.ini", "w") as file:
+                parser.write(file)
+        except OSError:
+            pass
+
     async def update_hooked_text(self):
         async def write_window_rectangle(window: Window, x1: int, y1: int, x2: int, y2: int):
             await window.write_value_to_offset(160, x1, Primitive.int32)
@@ -51,15 +69,25 @@ class Utils():
             await window.write_value_to_offset(168, x2, Primitive.int32)
             await window.write_value_to_offset(172, y2, Primitive.int32)
 
+        shown = set()
+
         while True:
             for client in self.get_open_clients():
                 try:
                     window = (await client.root_window.get_windows_with_name('txtTestRealmText'))[0]
 
-                    await write_window_rectangle(window, 10, 146, 153, 165)
-                    
-                    await window.write_maybe_text('HOOKED')
-                    await window.write_flags(WindowFlags.visible)
+                    if self.show_hooked_text:
+                        await write_window_rectangle(window, 10, 146, 153, 165)
+
+                        await window.write_maybe_text('HOOKED')
+                        await window.write_flags(WindowFlags.visible)
+
+                        shown.add(client.process_id)
+
+                    elif client.process_id in shown:
+                        await window.write_flags(WindowFlags.disabled)
+
+                        shown.discard(client.process_id)
 
                 except (IndexError, HookNotActive):
                     pass
@@ -74,6 +102,7 @@ class Utils():
         settings["always_on_top"] = self.config_parser.getboolean("General", "always_on_top", fallback=True)
         settings["enable_clients_tab"] = self.config_parser.getboolean("General", "enable_clients_tab", fallback=True)
         settings["use_raid_theme"] = self.config_parser.getboolean("General", "use_raid_theme", fallback=True)
+        settings["show_hooked_text"] = self.config_parser.getboolean("General", "show_hooked_text", fallback=False)
 
         # [Keybinds]
         settings["handle_xyz_sync"] = self.config_parser.get("Keybinds", "handle_xyz_sync", fallback="F3")

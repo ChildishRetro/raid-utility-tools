@@ -103,6 +103,12 @@ class HooksTab(QWidget):
         self.hooks_tab_layout.addWidget(deactivate_hooks_button)
         # ----------------------------------- #
 
+        show_hooked_text_checkbox = QCheckBox("Show HOOKED text on the game screen")
+        show_hooked_text_checkbox.setChecked(self.utils.show_hooked_text)
+        show_hooked_text_checkbox.toggled.connect(self.utils.set_show_hooked_text)
+
+        self.hooks_tab_layout.addWidget(show_hooked_text_checkbox)
+
         self.hooks_group_layout.addWidget(self.hooks_group)
 
     async def rename_clients_wrapper(self):
@@ -417,6 +423,7 @@ class ChestsTab(QWidget):
 
         self.chests_tab_layout.addWidget(self.chests_group)
         self.chests_tab_layout.addWidget(self.coins_group)
+        self.chests_tab_layout.addStretch()
 
     async def wood_chest_teleport(self):
         print(f"[CHEST] Wood Chest Teleport pressed.")
@@ -631,6 +638,34 @@ class CauldronTab(QWidget):
         self.cauldron_tab_layout.addWidget(comb_folder_teleport_button)
         # --------------------------------------- #
 
+        self.backup_teleports_group = QGroupBox("Backup Teleports for Cauldrons")
+        self.backup_teleports_layout = QHBoxLayout()
+
+        self.backup_teleports_group.setLayout(self.backup_teleports_layout)
+        self.cauldron_group_layout.addWidget(self.backup_teleports_group)
+
+        start_of_raid_teleport_button = QPushButton("Start of Raid")
+
+        start_of_raid_teleport_button.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred
+        )
+
+        start_of_raid_teleport_button.clicked.connect(lambda: asyncio.create_task(self.start_of_raid_teleport()))
+
+        self.backup_teleports_layout.addWidget(start_of_raid_teleport_button)
+
+        tar_pile_teleport_button = QPushButton("Tar Pile")
+
+        tar_pile_teleport_button.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred
+        )
+
+        tar_pile_teleport_button.clicked.connect(lambda: asyncio.create_task(self.tar_pile_teleport()))
+
+        self.backup_teleports_layout.addWidget(tar_pile_teleport_button)
+
     async def grab_mustache_folder(self):
         print(f"[CAULDRON] Grab Mustache Folder pressed.")
 
@@ -651,6 +686,16 @@ class CauldronTab(QWidget):
 
         await asyncio.wait_for(self.utils.grab_item("Raid_LM_Folder_Comb"), timeout=10)
 
+    async def start_of_raid_teleport(self):
+        print(f"[CAULDRON] Start of Raid Teleport pressed.")
+
+        await self.utils.handle_basic_teleport(641.539306640625, -11077.2880859375, 1234.478271484375)
+
+    async def tar_pile_teleport(self):
+        print(f"[CAULDRON] Tar Pile Teleport pressed.")
+
+        await self.utils.handle_basic_teleport(8242.6103515625, 2105.65673828125, 735.370361328125)
+
 class MiscTab(QWidget):
     def __init__(self, utils: Utils, hooked_clients: list):
         super().__init__()
@@ -661,6 +706,22 @@ class MiscTab(QWidget):
         self.misc_group_layout = QVBoxLayout()
         self.setLayout(self.misc_group_layout)
         # --------------------------- #
+
+        # ----- Creating Side Groups ----- #
+        self.sides_row = QHBoxLayout()
+
+        self.left_side_group = QGroupBox("Left Side")
+        self.left_side_layout = QVBoxLayout()
+        self.left_side_group.setLayout(self.left_side_layout)
+        self.sides_row.addWidget(self.left_side_group)
+
+        self.right_side_group = QGroupBox("Right Side")
+        self.right_side_layout = QVBoxLayout()
+        self.right_side_group.setLayout(self.right_side_layout)
+        self.sides_row.addWidget(self.right_side_group)
+
+        self.misc_group_layout.addLayout(self.sides_row)
+        # -------------------------------- #
 
         # ----- Creating Teleports Group ----- #
         self.teleports_group = QGroupBox("Teleports")
@@ -701,7 +762,7 @@ class MiscTab(QWidget):
 
         left_mana_bomb_teleport_button.clicked.connect(lambda: asyncio.create_task(self.left_mana_bomb_teleport()))
 
-        self.misc_tab_layout.addWidget(left_mana_bomb_teleport_button)
+        self.left_side_layout.addWidget(left_mana_bomb_teleport_button)
         # ------------------------------------------ #
 
         # ----- Right Mana Bomb Teleport Button ----- #
@@ -717,7 +778,7 @@ class MiscTab(QWidget):
 
         right_mana_bomb_teleport_button.clicked.connect(lambda: asyncio.create_task(self.right_mana_bomb_teleport()))
 
-        self.misc_tab_layout.addWidget(right_mana_bomb_teleport_button)
+        self.right_side_layout.addWidget(right_mana_bomb_teleport_button)
         # ------------------------------------------- #
 
         # ----- Ghastly Stairs Teleport Button ----- #
@@ -735,6 +796,50 @@ class MiscTab(QWidget):
 
         self.misc_tab_layout.addWidget(ghastly_stairs_teleport_button)
         # ------------------------------------------ #
+
+        automaton_teleport_button = QPushButton("Automaton")
+
+        automaton_teleport_button.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred
+        )
+
+        automaton_teleport_button.clicked.connect(lambda: asyncio.create_task(self.automaton_teleport()))
+
+        self.right_side_layout.addWidget(automaton_teleport_button)
+
+        quartermane_teleport_button = QPushButton("Quartermane")
+
+        quartermane_teleport_button.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred
+        )
+
+        quartermane_teleport_button.clicked.connect(lambda: asyncio.create_task(self.quartermane_teleport()))
+
+        self.left_side_layout.addWidget(quartermane_teleport_button)
+
+        right_side_2v2_teleport_button = QPushButton("Right Side 2v2")
+
+        right_side_2v2_teleport_button.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred
+        )
+
+        right_side_2v2_teleport_button.clicked.connect(lambda: asyncio.create_task(self.right_side_2v2_teleport()))
+
+        self.right_side_layout.addWidget(right_side_2v2_teleport_button)
+
+        left_side_4v4_teleport_button = QPushButton("Left Side 4v4")
+
+        left_side_4v4_teleport_button.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred
+        )
+
+        left_side_4v4_teleport_button.clicked.connect(lambda: asyncio.create_task(self.left_side_4v4_teleport()))
+
+        self.left_side_layout.addWidget(left_side_4v4_teleport_button)
 
     async def end_of_lazer_maze_teleport(self):
         print(f"[MISC] End of Lazer Maze Teleport pressed.")
@@ -755,6 +860,26 @@ class MiscTab(QWidget):
         print(f"[MISC] Ghastly Stairs Teleport pressed.")
 
         await self.utils.handle_basic_teleport(-838.9034423828125, -1080.3607177734375, -537.8377685546875)
+
+    async def automaton_teleport(self):
+        print(f"[MISC] Automaton Teleport pressed.")
+
+        await self.utils.handle_basic_teleport(3166.431640625, 7140.1142578125, 271.3044738769531)
+
+    async def quartermane_teleport(self):
+        print(f"[MISC] Quartermane Teleport pressed.")
+
+        await self.utils.handle_basic_teleport(-2031.3458251953125, 6637.5859375, 271.3044738769531)
+
+    async def right_side_2v2_teleport(self):
+        print(f"[MISC] Right Side 2v2 Teleport pressed.")
+
+        await self.utils.handle_basic_teleport(1889.5880126953125, -2543.205810546875, -216.4401092529297)
+
+    async def left_side_4v4_teleport(self):
+        print(f"[MISC] Left Side 4v4 Teleport pressed.")
+
+        await self.utils.handle_basic_teleport(-4301.03271484375, 422.4309997558594, -216.44017028808594)
 
 class UtilityTab(QWidget):
     def __init__(self, utils: Utils, hooked_clients: list):

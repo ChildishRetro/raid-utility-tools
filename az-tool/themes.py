@@ -245,6 +245,20 @@ class Themes():
                 color: #DCEEFF;
                 background: transparent;
             }
+            QCheckBox::indicator {
+                width: 16px;
+                height: 16px;
+                border: 2px solid #8FB4FF;
+                border-radius: 4px;
+                background: #0a1736;
+            }
+            QCheckBox::indicator:hover {
+                border-color: #C5DAFF;
+            }
+            QCheckBox::indicator:checked {
+                background: #7FB3FF;
+                border: 2px solid #C5DAFF;
+            }
 
             /* Tooltips */
             QToolTip {

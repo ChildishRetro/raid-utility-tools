@@ -103,6 +103,12 @@ class HooksTab(QWidget):
         self.hooks_tab_layout.addWidget(deactivate_hooks_button)
         # ----------------------------------- #
 
+        show_hooked_text_checkbox = QCheckBox("Show HOOKED text on the game screen")
+        show_hooked_text_checkbox.setChecked(self.utils.show_hooked_text)
+        show_hooked_text_checkbox.toggled.connect(self.utils.set_show_hooked_text)
+
+        self.hooks_tab_layout.addWidget(show_hooked_text_checkbox)
+
         self.hooks_group_layout.addWidget(self.hooks_group)
 
     async def rename_clients_wrapper(self):
