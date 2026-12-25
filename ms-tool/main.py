@@ -351,7 +351,7 @@ class KeysTab(QWidget):
         # ----- Creating Auto Keys Group ----- #
         self.auto_keys_group = QGroupBox("Auto Keys")
         self.auto_keys_group_layout = QHBoxLayout()
-        self.auto_keys_task = None
+        self.auto_keys_runs = {}
         self.auto_keys_buttons = {}
         # ------------------------------------ #
 
@@ -535,37 +535,46 @@ class KeysTab(QWidget):
         await self.utils.handle_basic_teleport(-55400.0, 300.0, -5123.629)  # ratul
 
     def toggle_auto_keys(self, floor_name: str):
-        if self.auto_keys_task and not self.auto_keys_task.done():
-            print("[KEY] Auto keys cancelled.")
-            self.auto_keys_task.cancel()
+        if floor_name in self.auto_keys_runs:
+            print(f"[KEY] Auto keys cancelled: {floor_name}.")
+            self.auto_keys_runs[floor_name][0].cancel()
             return
 
-        print(f"[KEY] Auto keys started: {floor_name}.")
+        client = self.utils.foreground_client
 
-        for name, button in self.auto_keys_buttons.items():
-            if name == floor_name:
-                button.setText("Stop")
-            else:
-                button.setEnabled(False)
+        for running_floor, (_, running_client) in self.auto_keys_runs.items():
+            if client is running_client:
+                print(f"[KEY] {floor_name} not started: this client is already running {running_floor}. Click into the other client first.")
+                return
+
+        print(f"[KEY] Auto keys started: {floor_name}.")
 
         if floor_name == "All Keys":
             run = self.utils.auto_all_keys()
         else:
-            run = self.utils.auto_keys(floor_name)
+            run = self.utils.auto_keys(floor_name, client)
 
-        self.auto_keys_task = asyncio.create_task(run)
-        self.auto_keys_task.add_done_callback(self.finish_auto_keys)
+        task = asyncio.create_task(run)
+        self.auto_keys_runs[floor_name] = (task, client)
+        task.add_done_callback(lambda task: self.finish_auto_keys(floor_name, task))
+        self.reset_auto_keys_buttons()
 
-    def finish_auto_keys(self, task):
+    def finish_auto_keys(self, floor_name: str, task):
         if not task.cancelled() and task.exception():
             print(f"[KEY] Auto keys error: {task.exception()!r}")
 
+        del self.auto_keys_runs[floor_name]
         self.reset_auto_keys_buttons()
 
     def reset_auto_keys_buttons(self):
         for name, button in self.auto_keys_buttons.items():
-            button.setText(name)
-            button.setEnabled(True)
+            running = name in self.auto_keys_runs
+            button.setText("Stop" if running else name)
+
+            if name == "All Keys":
+                button.setEnabled(running or not self.auto_keys_runs)
+            else:
+                button.setEnabled("All Keys" not in self.auto_keys_runs)
 
     async def grab_key(self):
         print(f"[KEY] Grab Key pressed.")
