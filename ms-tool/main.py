@@ -2252,7 +2252,7 @@ class DisclaimerDialog(QDialog):
 
 
 class UpdaterDialog(QDialog):
-    def __init__(self, parent: MainWindow = None):
+    def __init__(self, outdated, parent: MainWindow = None):
         super().__init__(parent)
 
         self.setWindowTitle("Updater")
@@ -2262,7 +2262,7 @@ class UpdaterDialog(QDialog):
 
         layout = QVBoxLayout()
 
-        label = QLabel("An update was found...")
+        label = QLabel("Update found for:\n" + " and ".join(outdated))
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         update_button = QPushButton("Update")
@@ -2304,7 +2304,7 @@ def main():
     disclaimer.show = lambda: None  # local change: donation popup disabled
 
     if outdated:
-        updater = UpdaterDialog(window)
+        updater = UpdaterDialog(outdated, window)
         updater.finished.connect(
             disclaimer.show
         )  # shows disclaimer after updater closed

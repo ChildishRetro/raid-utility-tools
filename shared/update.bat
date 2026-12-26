@@ -33,14 +33,43 @@ git pull
 if errorlevel 1 (
     echo git pull failed - check your git install / network / local changes.
     pause
-    exit /b 1
 )
 
-echo Update complete.
+set "PY=%~dp0..\.venv\Scripts\python.exe"
+if not exist "%PY%" set "PY=python"
+
+echo Updating packages...
+findstr /v /i "wizsprinter" "%~dp0..\ms-tool\requirements.txt" > "%TEMP%\lrt-requirements.txt"
+if errorlevel 1 (
+    echo Could not read the requirements file.
+    del "%TEMP%\lrt-requirements.txt"
+    pause
+    goto RELAUNCH
+)
+"%PY%" -m pip install -r "%TEMP%\lrt-requirements.txt"
+if errorlevel 1 (
+    echo Package update failed. Check the errors above.
+    del "%TEMP%\lrt-requirements.txt"
+    pause
+    goto RELAUNCH
+)
+del "%TEMP%\lrt-requirements.txt"
+
+echo Updating wizwalker...
+"%PY%" -m pip install --force-reinstall --no-deps "git+https://github.com/ChildishRetro/WizWalker@main"
+if errorlevel 1 (
+    echo wizwalker update failed. Check the errors above.
+    pause
+    goto RELAUNCH
+)
+
+echo wizwalker is up to date.
 
 :RELAUNCH
+set "PY=%~dp0..\.venv\Scripts\python.exe"
+if not exist "%PY%" set "PY=python"
 echo Relaunching...
-cd /d "%RELAUNCH_DIR%"
-start "" python "%RELAUNCH_SCRIPT%"
+cd /d "%~2"
+start "" "%PY%" "%~3"
 
 exit

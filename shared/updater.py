@@ -1,14 +1,30 @@
+import json
 import os
 import sys
 import subprocess
+from importlib.metadata import distribution
 
 repo_path = os.path.dirname(os.path.abspath(__file__))
+
+WIZWALKER_URL = "https://github.com/ChildishRetro/WizWalker"
+
+def wizwalker_outdated():
+    try:
+        info = json.loads(distribution("wizwalker").read_text("direct_url.json"))
+        remote = subprocess.run(
+            ["git", "ls-remote", WIZWALKER_URL, "refs/heads/main"],
+            check=True, capture_output=True, text=True, timeout=10
+        ).stdout.split()[0]
+        return remote != info["vcs_info"]["commit_id"]
+    except Exception as e:
+        print(f"Wizwalker check skipped: {e}")
+        return False
 
 def check_for_update():
     """
     Compares local HEAD against the remote's latest commit on the current branch.
-    Returns (is_behind: bool, local_hash: str, remote_hash: str).
-    Returns (False, "", "") if the check fails for any reason (offline, git
+    Returns (outdated: list of names, local_hash: str, remote_hash: str).
+    Returns ([], "", "") if the check fails for any reason (offline, git
     missing, not a repo, etc.) so callers can just skip updating silently.
     """
     print("Checking for update...")
@@ -21,7 +37,7 @@ def check_for_update():
             )
         except (subprocess.CalledProcessError, FileNotFoundError):
             print("Update check skipped: Did you install via git?")
-            return (False, "", "")
+            return ([], "", "")
 
         local = subprocess.run(
             ["git", "rev-parse", "HEAD"],
@@ -33,11 +49,16 @@ def check_for_update():
             cwd=repo_path, check=True, capture_output=True, text=True
         ).stdout.strip()
 
-        return ((local != remote), local[:7], remote[:7])
+        outdated = []
+        if local != remote:
+            outdated.append("Raid Tools")
+        if wizwalker_outdated():
+            outdated.append("WizWalker")
+        return (outdated, local[:7], remote[:7])
 
     except Exception as e:
         print(f"Update check skipped: {e}")
-        return (False, "", "")
+        return ([], "", "")
 
 def trigger_update(tool_dir, main_script="main.py"):
     """

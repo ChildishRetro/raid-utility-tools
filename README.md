@@ -6,6 +6,12 @@ Go to [Lxghtend's main branch](https://github.com/Lxghtend/raid-utility-tools) i
 
 ---
 
+## Installing
+
+Python 3.12 or 3.13 and Git are required for the setup batch file to work.
+
+Download it with `git clone https://github.com/ChildishRetro/raid-utility-tools`, not the ZIP, or it won't update itself.
+
 To start it, run setup.bat and once it is done, use the run-[raid]-tool.bat
 
 ---
@@ -17,3 +23,5 @@ Built and maintained by **Lxghtend**
 
 WorldsCollideTP built by **CIick**
 - [Github](https://github.com/CIick)
+
+Additional changes built by **ChildishRetro**
